@@ -1,9 +1,12 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
+import { startBackend, stopBackend, getBackendPort } from './backend'
+
+let mainWindow: BrowserWindow | null = null
 
 function createWindow(): void {
-  const mainWindow = new BrowserWindow({
+  mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 900,
@@ -24,8 +27,34 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(createWindow)
+// IPC handlers
+ipcMain.handle('get-backend-port', () => getBackendPort())
+
+ipcMain.handle('select-directory', async () => {
+  if (!mainWindow) return null
+  const { filePaths } = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openDirectory']
+  })
+  return filePaths[0] ?? null
+})
+
+app.whenReady().then(async () => {
+  createWindow()
+
+  try {
+    const port = await startBackend()
+    console.log(`Backend started on port ${port}`)
+    mainWindow?.webContents.send('backend-ready', port)
+  } catch (err) {
+    console.error('Failed to start backend:', err)
+  }
+})
+
+app.on('before-quit', () => {
+  stopBackend()
+})
 
 app.on('window-all-closed', () => {
+  stopBackend()
   app.quit()
 })
